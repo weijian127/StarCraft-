@@ -27,7 +27,13 @@
 
 <main id="main">
 
+  <div class="upload-home-decor" aria-hidden="true">
+    <div class="home-character home-character--terran"></div>
+    <div class="home-character home-character--protoss"></div>
+  </div>
+
   <section id="upload-view" class="card upload-card" hidden aria-labelledby="upload-heading">
+    <p class="home-kicker">TACTICAL REPLAY INTELLIGENCE</p>
     <h2 id="upload-heading">Analyze a replay</h2>
     <p class="note">Upload one StarCraft II replay (<code>.SC2Replay</code>). The backend extracts both player points of view, predicts the win-probability timeline and exports one Grad-CAM heatmap per POV.</p>
     <p class="note warn" id="public-demo-note" hidden></p>
@@ -48,11 +54,15 @@
       <p class="note" id="last-job-text"></p>
       <p><a id="last-job-link" class="button-link" href="#">Open last analysis</a></p>
     </div>
-    <h3>Supported input</h3>
-    <p class="note" id="support-note">Reading <code>/api/support</code>&hellip;</p>
+    <details class="support-details" id="support-details">
+      <summary>Supported input</summary>
+      <div class="support-body">
+        <p class="note" id="support-note">Reading <code>/api/support</code>&hellip;</p>
+        <dl class="meta-grid" id="support-grid"></dl>
+        <p class="note">An already exported report can still be opened with <code>?review=&lt;directory&gt;</code>, including the bundled demo directories.</p>
+      </div>
+    </details>
     <p class="error" id="support-error" role="alert" hidden></p>
-    <dl class="meta-grid" id="support-grid"></dl>
-    <p class="note">An already exported report can still be opened with <code>?review=&lt;directory&gt;</code>, including the bundled demo directories.</p>
   </section>
 
   <section id="job-view" class="card run-info" hidden aria-labelledby="job-heading">
@@ -94,18 +104,24 @@
 
   <div id="report-view" hidden>
     <nav id="pov-bar" class="card ws-toolbar" aria-label="Report toolbar" hidden>
+      <div class="report-banner-watermark" aria-hidden="true"></div>
       <div class="ws-toolbar-row">
         <div class="ws-title-block">
           <h2 id="ws-title" class="ws-title">&mdash;</h2>
           <p class="note ws-subtitle" id="ws-subtitle"></p>
+          <p class="ws-pov" id="ws-pov"></p>
         </div>
-        <p class="ws-result" id="ws-result"></p>
+        <div id="ws-result-block" class="ws-result-block" hidden>
+          <span class="ws-result-label">ACTUAL MATCH RESULT</span>
+          <strong id="ws-result-verdict" class="ws-result-verdict"></strong>
+          <span id="ws-result-subject" class="ws-result-subject"></span>
+        </div>
         <a id="pov-home" class="button-link ws-home" href="#">Back to upload</a>
       </div>
       <div id="pov-buttons" class="pov-buttons" role="group" aria-label="Switch player point of view"></div>
-      <p class="note" id="pov-note"></p>
       <details class="tech-details" id="ws-meta">
         <summary>Match details</summary>
+        <p class="note" id="pov-note"></p>
         <dl class="meta-grid">
           <div><dt>Match ID</dt><dd id="meta-match" class="mono match-id">&mdash;</dd></div>
           <div><dt>Player POV</dt><dd id="meta-pov">&mdash;</dd></div>
@@ -169,7 +185,10 @@
         <div class="selection-strip" aria-live="polite">
           <p class="selection-line"><span id="sel-time">&mdash;</span> <span class="selection-sep">&middot;</span> <span id="sel-subject">&mdash;</span></p>
           <p class="selection-prob"><span class="selection-label">Estimated win probability</span> <strong id="sel-prob">&mdash;</strong></p>
-          <p class="note selection-image" id="sel-image"></p>
+          <details class="selection-image-details">
+            <summary>Image details</summary>
+            <p class="note selection-image" id="sel-image"></p>
+          </details>
         </div>
         <div class="preview-tabs" id="preview-tabs" role="tablist" aria-label="Preview image type">
           <button type="button" class="preview-tab is-selected" id="tab-minimap" role="tab" aria-selected="true" aria-controls="pane-minimap" data-tab="minimap">Minimap</button>
@@ -186,6 +205,17 @@
             <p class="empty" id="frame-empty" hidden></p>
             <p class="error" id="frame-error" role="alert" hidden></p>
             <p class="note" id="frame-caption"></p>
+            <div class="frame-scrub" id="frame-scrub" hidden>
+              <div class="frame-scrub-row">
+                <span class="frame-scrub-start" id="frame-start">0:00</span>
+                <input type="range" id="frame-slider" min="0" max="0" step="1" value="0"
+                       aria-label="Replay minimap observation time">
+                <span class="frame-scrub-end" id="frame-end">0:00</span>
+              </div>
+              <p class="frame-scrub-readout" id="frame-status" aria-live="polite">
+                Showing <span id="frame-shown-time">&mdash;</span> &middot; Win probability <span id="frame-prob">&mdash;</span>
+              </p>
+            </div>
             <ul class="legend context-legend" id="frame-legend" aria-label="Minimap feature legend" hidden>
               <li><span class="legend-swatch swatch-self"></span> self</li>
               <li><span class="legend-swatch swatch-neutral"></span> Neutral objects</li>
@@ -194,19 +224,6 @@
               <li><span class="legend-swatch swatch-seen"></span> seen</li>
               <li><span class="legend-swatch swatch-visible"></span> visible</li>
             </ul>
-            <div class="frame-scrub" id="frame-scrub" hidden>
-              <div class="frame-scrub-row">
-                <span class="frame-scrub-start" id="frame-start">0:00</span>
-                <input type="range" id="frame-slider" min="0" max="0" step="1" value="0"
-                       aria-label="Replay minimap observation time">
-                <span class="frame-scrub-end" id="frame-end">0:00</span>
-              </div>
-              <p class="frame-scrub-readout">
-                <span class="frame-scrub-current">Browsing <span id="frame-browse-time">&mdash;</span> &middot; observation <span id="frame-browse-index">&mdash;</span></span>
-                <span class="frame-scrub-displayed">Showing <span id="frame-shown-time">&mdash;</span> &middot; observation <span id="frame-shown-index">&mdash;</span></span>
-                <span class="frame-scrub-prob" id="frame-prob"></span>
-              </p>
-            </div>
           </div>
           <div class="preview-pane" id="pane-game" role="tabpanel" aria-labelledby="tab-game" hidden>
             <section id="game-view-block" class="game-view-block" hidden>

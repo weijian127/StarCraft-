@@ -288,6 +288,7 @@
   }
 
   function showView(name) {
+    document.body.classList.toggle('upload-home', name === 'home');
     show($('upload-view'), name === 'home');
     show($('job-view'), name === 'job');
     show($('report-view'), name === 'report');
@@ -1091,6 +1092,9 @@
       button.setAttribute('data-player', pov.player);
       button.appendChild(createEl('span', 'pov-title', playerTitle(pov)));
       var result = pov.result ? String(pov.result) : 'result not recorded';
+      var resultKey = result.toLowerCase();
+      if (resultKey === 'victory') { button.classList.add('is-victory'); }
+      if (resultKey === 'defeat') { button.classList.add('is-defeat'); }
       button.appendChild(createEl('span', 'pov-result', result));
       if (pov.player === selectedPlayer) { button.classList.add('is-selected'); }
       button.setAttribute('aria-pressed', pov.player === selectedPlayer ? 'true' : 'false');
@@ -1389,11 +1393,24 @@
     var replayId = data.replay_id === undefined || data.replay_id === null ? 'n/a' : String(data.replay_id);
     setText($('meta-match'), replayId);
     setText($('tech-replay-id'), replayId);
-    setText($('meta-pov'), data.focus_player_id === undefined || data.focus_player_id === null
+    var povLabel = data.focus_player_id === undefined || data.focus_player_id === null
       ? 'n/a' : 'Player ' + String(data.focus_player_id) +
-        (data.focus_player_race ? ' (' + String(data.focus_player_race) + ')' : ''));
+        (data.focus_player_race ? ' (' + String(data.focus_player_race) + ')' : '');
+    setText($('meta-pov'), povLabel);
+    setText($('ws-pov'), povLabel === 'n/a' ? '' : 'Current POV: ' + povLabel);
     setText($('meta-result'), resultText(data));
-    setText($('ws-result'), resultText(data));
+    var resultBlock = $('ws-result-block');
+    var verdict = data.label === 1 ? 'VICTORY' : (data.label === 0 ? 'DEFEAT' : 'RESULT NOT RECORDED');
+    var resultSubject = data.focus_player_id === undefined || data.focus_player_id === null
+      ? 'Player unknown' : 'Player ' + String(data.focus_player_id) +
+        (data.focus_player_race ? ' · ' + String(data.focus_player_race) : '');
+    setText($('ws-result-verdict'), verdict);
+    setText($('ws-result-subject'), resultSubject);
+    if (resultBlock) {
+      resultBlock.classList.toggle('is-victory', data.label === 1);
+      resultBlock.classList.toggle('is-defeat', data.label === 0);
+      resultBlock.hidden = !(data.label === 0 || data.label === 1);
+    }
     setText($('meta-sample'), data.sample_id ? String(data.sample_id) : 'not recorded');
     setText($('meta-epoch'), data.checkpoint_epoch === undefined || data.checkpoint_epoch === null
       ? 'not recorded' : 'epoch ' + String(data.checkpoint_epoch));
@@ -1466,7 +1483,7 @@
     var wrap = $('chart-wrap');
     var available = wrap ? wrap.clientWidth : 0;
     if (!available) { available = 760; }
-    var width = Math.max(300, Math.min(760, Math.round(available)));
+    var width = Math.max(300, Math.min(1600, Math.round(available)));
     var pad = width < 480 ? MOBILE_PAD : CHART.pad;
     var svg = $('chart');
     if (svg) { svg.setAttribute('viewBox', '0 0 ' + width + ' ' + CHART.height); }
@@ -1779,11 +1796,10 @@
     show($('frame-error'), false);
     show($('frame-empty'), false);
     setText($('frame-empty'), '');
-    setText($('frame-browse-time'), '\u2014');
-    setText($('frame-browse-index'), '\u2014');
     setText($('frame-shown-time'), '\u2014');
-    setText($('frame-shown-index'), '\u2014');
-    setText($('frame-prob'), '');
+    setText($('frame-prob'), '\u2014');
+    var status = $('frame-status');
+    if (status) { status.removeAttribute('title'); }
     setText($('frame-caption'), '');
     setText($('tech-browse'), '\u2014');
   }
@@ -1859,20 +1875,24 @@
     if (load !== false) { queueFrame(index); }
   }
 
-  function updateBrowseReadout() {
+  function predictionReferenceAt(index) {
     var b = state.browse;
-    var seconds = browseSeconds(b.index);
-    setText($('frame-browse-time'), Number.isFinite(seconds) ? fmtClock(seconds) : '\u2014');
-    setText($('frame-browse-index'), Number.isFinite(seconds) ? String(b.index) : '\u2014');
-    var slider = $('frame-slider');
-    if (slider) {
-      slider.setAttribute('aria-valuetext', Number.isFinite(seconds)
-        ? fmtClock(seconds) + ', observation ' + (b.index + 1) + ' of ' + b.frames.count
-        : 'saved observations are loading');
+    var seconds = browseSeconds(index);
+    var selectedCutoff = num(state.heatmapCutoff);
+    var selectedExplanation = Number.isFinite(selectedCutoff)
+      ? findExplanation(state.data, selectedCutoff) : null;
+    var selectedFrame = selectedExplanation && selectedExplanation.context_frame
+      ? num(selectedExplanation.context_frame.frame_index) : NaN;
+    var selectedPoint = null;
+    if (Number.isFinite(selectedCutoff) && selectedFrame === index) {
+      pointsOf(state.data).forEach(function (point) {
+        if (Math.abs(num(point.cutoff_seconds) - selectedCutoff) <= EPSILON) {
+          selectedPoint = point;
+        }
+      });
     }
-    if (!Number.isFinite(seconds)) {
-      setText($('frame-prob'), '');
-      return;
+    if (selectedPoint) {
+      return { point: selectedPoint, cutoff: selectedCutoff, selected: true, seconds: seconds };
     }
     var best = null;
     pointsOf(state.data).forEach(function (point) {
@@ -1880,13 +1900,55 @@
       if (!Number.isFinite(cutoff) || cutoff > seconds + EPSILON) { return; }
       if (!best || cutoff > num(best.cutoff_seconds)) { best = point; }
     });
-    if (!best) {
-      setText($('frame-prob'), 'No prediction before this time.');
+    return {
+      point: best,
+      cutoff: best ? num(best.cutoff_seconds) : NaN,
+      selected: false,
+      seconds: seconds
+    };
+  }
+
+  function predictionReferenceText(reference) {
+    if (!reference || !reference.point) {
+      return 'no prediction at or before this observation; probability not shown (not interpolated)';
+    }
+    return (reference.selected ? 'selected prediction ' : 'nearest earlier prediction ') +
+      fmtClock(reference.cutoff) + ' \u00b7 ' +
+      fmtPercent(pointProbability(reference.point)) +
+      (reference.selected ? '' : ' (not a new per-frame prediction)');
+  }
+
+  function updateBrowseReadout() {
+    var b = state.browse;
+    var shownSeconds = b.meta ? num(b.meta.frame_seconds) : browseSeconds(b.shownIndex);
+    var shownLabel = Number.isFinite(shownSeconds) ? fmtClock(shownSeconds) : '\u2014';
+    setText($('frame-shown-time'), shownLabel);
+    var slider = $('frame-slider');
+    if (slider) {
+      slider.setAttribute('aria-valuetext', Number.isFinite(browseSeconds(b.index))
+        ? fmtClock(browseSeconds(b.index)) + ', observation ' + (b.index + 1) + ' of ' + b.frames.count
+        : 'saved observations are loading');
+    }
+    var reference = Number.isFinite(shownSeconds) && b.frames
+      ? predictionReferenceAt(b.shownIndex) : null;
+    var value = reference && reference.point ? pointProbability(reference.point) : NaN;
+    setText($('frame-prob'), Number.isFinite(value) ? fmtPercent(value) : '\u2014');
+    var status = $('frame-status');
+    if (!status) { return; }
+    if (!Number.isFinite(shownSeconds)) {
+      status.removeAttribute('title');
       return;
     }
-    setText($('frame-prob'), 'Prediction at ' + fmtClock(num(best.cutoff_seconds)) + ' \u00b7 ' +
-      subjectDisplay() + ' ' + fmtPercent(pointProbability(best)) +
-      ' \u00b7 nearest earlier prediction, not a per-frame prediction');
+    if (reference && reference.point) {
+      status.title = (reference.selected
+        ? 'Probability from the selected prediction at ' + fmtClock(reference.cutoff) + '.'
+        : 'Probability from the nearest earlier prediction at ' + fmtClock(reference.cutoff) +
+          '; not a new per-frame prediction.') +
+        ' Saved observation at ' + shownLabel + '.';
+    } else {
+      status.title = 'No prediction at or before the saved observation at ' + shownLabel +
+        '; probability is not interpolated.';
+    }
   }
 
   function queueFrame(index) {
@@ -1991,16 +2053,16 @@
       show(legend, true);
       show(empty, false);
       show($('frame-error'), false);
-      setText($('frame-shown-time'), Number.isFinite(seconds) ? fmtClock(seconds) : '\u2014');
-      setText($('frame-shown-index'), String(index));
-      setText($('frame-caption'), 'Replay minimap of saved observation ' + index +
+      updateBrowseReadout();
+      setText($('frame-caption'), 'Saved observation ' + index +
         (Number.isFinite(seconds) ? ' at ' + fmtClock(seconds) : '') +
-        ' from this POV\'s TimeInfo and spatial features. Static observations are allowed; ' +
-        'this frame is not necessarily a model input sample.');
+        ' from this POV\'s TimeInfo; not a per-frame prediction.');
+      var reference = predictionReferenceAt(index);
       setText($('tech-browse'), 'frame ' + index + ' \u00b7 ' +
         (Number.isFinite(seconds) ? fmtClock(seconds) : 'time not recorded') +
         (Number.isFinite(loop) ? ' (game loop ' + trimNum(loop, 0) + ')' : '') +
-        ', saved observation from TimeInfo; not a model sample');
+        ', saved observation from TimeInfo; not a model sample. ' +
+        predictionReferenceText(reference) + '.');
       updateSelectionImage();
     };
     image.onerror = function () {
@@ -2487,7 +2549,8 @@
         text = 'Replay minimap \u00b7 showing frame ' + fmtClock(num(b.meta.frame_seconds)) +
           ' (observation ' + b.shownIndex + ')' +
           (b.index !== b.shownIndex && Number.isFinite(browseSeconds(b.index))
-            ? ' \u00b7 browsing ' + fmtClock(browseSeconds(b.index)) : '');
+            ? ' \u00b7 browsing ' + fmtClock(browseSeconds(b.index)) : '') +
+          ' \u00b7 ' + predictionReferenceText(predictionReferenceAt(b.shownIndex));
       } else {
         text = 'Replay minimap \u00b7 loading frame ' + b.index;
       }
